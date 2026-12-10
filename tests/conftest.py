@@ -27,6 +27,8 @@ for _external_key in (
     "OPENAI_API_KEY",
     "DID_API_KEY",
     "ELEVENLABS_API_KEY",
+    "GEMINI_API_KEY",
+    "SIMLI_API_KEY",
     "FCM_SERVICE_ACCOUNT_FILE",
     "FCM_SERVICE_ACCOUNT_JSON",
 ):

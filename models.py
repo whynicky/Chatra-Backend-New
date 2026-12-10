@@ -1,6 +1,6 @@
 from sqlalchemy import (
     String, Integer, Boolean, ForeignKey, Column, Text, DateTime, Date, Table,
-    UniqueConstraint, Index, text,
+    UniqueConstraint, Index, text, JSON,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from datetime import datetime, date
@@ -693,3 +693,59 @@ class Annotation(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=utcnow, onupdate=utcnow, nullable=False
     )
+
+
+class AvatarLesson(Base):
+    """Лекция с аватаром-преподавателем: слайды и сценарий, по которым ИИ-аватар
+    проводит занятие. Привязана к посту-лекции (1:1) — у лекции есть обычные
+    материалы и, опционально, «живое» занятие с аватаром.
+
+    slides — JSON-список [{"title", "points": [..], "notes"}]: title и points
+    видит студент на слайде, notes — факты/сценарий, на которых строится
+    объяснение аватара (в студенческом UI не показываются).
+    """
+    __tablename__ = "avatar_lessons"
+    __table_args__ = (
+        UniqueConstraint("lecture_id", name="ux_avatar_lessons_lecture"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    lecture_id: Mapped[int] = mapped_column(
+        ForeignKey("posts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    class_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    avatar_name: Mapped[str] = mapped_column(String(60), nullable=False, default="Жанар")
+    # Язык речи аватара: ru | en | kk.
+    language: Mapped[str] = mapped_column(String(8), nullable=False, default="ru")
+    slides: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    # Черновик виден только владельцу класса/админу; студенты видят опубликованное.
+    is_published: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_by: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class AvatarQuestion(Base):
+    """Вопрос студента аватару во время занятия — журнал для преподавателя:
+    по повторяющимся вопросам видно, какие места лекции нужно пояснить.
+    Преподавателю отдаётся без автора (см. routers/avatar_lessons.py)."""
+    __tablename__ = "avatar_questions"
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    lesson_id: Mapped[int] = mapped_column(
+        ForeignKey("avatar_lessons.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    slide_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    slide_title: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    # text | voice
+    source: Mapped[str] = mapped_column(String(8), nullable=False, default="text")
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
