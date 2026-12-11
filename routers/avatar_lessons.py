@@ -67,6 +67,10 @@ SIMLI_TOKEN_URL = "https://api.simli.ai/compose/token"
 _token_limiter = RateLimiter(max_calls=12, window_seconds=3600, namespace="avatar-token")
 _generate_limiter = RateLimiter(max_calls=10, window_seconds=3600, namespace="avatar-generate")
 _question_limiter = RateLimiter(max_calls=60, window_seconds=3600, namespace="avatar-question")
+_usage_limiter = RateLimiter(max_calls=300, window_seconds=3600, namespace="avatar-usage")
+
+# Потолок токенов в одном отчёте: сеанс ограничен 10 минутами, больше реально не набежит.
+MAX_REPORTED_TOKENS = 2_000_000
 
 
 # ── Схемы ────────────────────────────────────────────────────────────────────
@@ -129,6 +133,12 @@ class AvatarLessonState(BaseModel):
     пользователю. lesson=None — занятия нет (или оно черновик, а вы студент)."""
     lesson: Optional[AvatarLessonOut] = None
     can_edit: bool = False
+
+
+class UsageIn(BaseModel):
+    """Расход токенов Gemini Live за один сеанс — браузер берёт его из usageMetadata."""
+    prompt_tokens: int = Field(ge=0, le=MAX_REPORTED_TOKENS, default=0)
+    completion_tokens: int = Field(ge=0, le=MAX_REPORTED_TOKENS, default=0)
 
 
 class QuestionIn(BaseModel):
@@ -373,6 +383,30 @@ def gemini_token(
         logger.error("Gemini token missing in response")
         raise HTTPException(status_code=502, detail="Gemini не выдал токен сеанса.")
     return {"token": name, "model": model, "max_seconds": SESSION_MAX_SECONDS}
+
+
+@router.post("/{lesson_id}/usage", status_code=204)
+def report_usage(
+    lesson_id: int,
+    body: UsageIn,
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Записывает расход токенов голосового сеанса в ai_usage_logs, чтобы он
+    попал в админский дашборд рядом с чатом и проверкой работ. Gemini Live
+    говорит с браузером напрямую, поэтому сервер узнаёт цифры только отсюда."""
+    lesson, _ = _readable_lesson(db, lesson_id, current_user)
+    _usage_limiter.check(f"usage:{current_user.id}", "Слишком много отчётов. Попробуйте позже.")
+    total = body.prompt_tokens + body.completion_tokens
+    if total <= 0:
+        return
+    db.add(AiUsageLog(
+        user_id=current_user.id, class_id=lesson.class_id, endpoint="avatar-live",
+        org_type=current_user.org_type,
+        prompt_tokens=body.prompt_tokens, completion_tokens=body.completion_tokens,
+        total_tokens=total,
+    ))
+    db.commit()
 
 
 @router.post("/{lesson_id}/simli-token")

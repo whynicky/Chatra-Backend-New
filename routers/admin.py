@@ -679,6 +679,8 @@ AI_ENDPOINT_LABELS = {
     "cover_image": "Обложка предмета",
     "ai-grade": "Проверка работ",
     "ai-grade-auto": "Проверка работ (по дедлайну)",
+    "avatar-slides": "Слайды лекции (ИИ)",
+    "avatar-live": "Голос аватара (Gemini Live)",
 }
 
 # Семейство расхода: несколько endpoint'ов отвечают за одну функцию продукта
@@ -693,12 +695,15 @@ AI_ENDPOINT_GROUPS = {
     "cover_image": "cover",
     "ai-grade": "grade",
     "ai-grade-auto": "grade",
+    "avatar-slides": "avatar",
+    "avatar-live": "avatar",
 }
 AI_GROUP_LABELS = {
     "chat": "Чат с ИИ",
     "title": "Названия чатов",
     "cover": "Обложки предметов",
     "grade": "Проверка работ",
+    "avatar": "Аватар и слайды",
     "other": "Прочее",
 }
 

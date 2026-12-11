@@ -49,6 +49,7 @@ def _limits_reset(monkeypatch):
     # Лимитеры держат состояние в памяти процесса — не даём тестам влиять друг на друга.
     monkeypatch.setattr(avatar_router, "_token_limiter", avatar_router.RateLimiter(1000, 3600, "t-tok"))
     monkeypatch.setattr(avatar_router, "_question_limiter", avatar_router.RateLimiter(1000, 3600, "t-q"))
+    monkeypatch.setattr(avatar_router, "_usage_limiter", avatar_router.RateLimiter(1000, 3600, "t-u"))
 
 
 def test_draft_then_publish_visibility(client, db_session):
@@ -284,3 +285,28 @@ def test_generate_slides_needs_text_and_handles_bad_reply(client, db_session, mo
     monkeypatch.setattr(avatar_router.httpx, "post",
                         lambda *a, **k: _FakeResponse(200, {"choices": [{"message": {"content": "не json"}}]}))
     assert client.post(url, json={}, headers=auth_headers(teacher)).status_code == 502
+
+
+def test_live_usage_lands_in_admin_dashboard(client, db_session):
+    from models import AiUsageLog
+    teacher, student, outsider, _, lecture = _setup(db_session)
+    lid = _published(client, db_session, teacher, lecture)
+    url = f"/api/avatar-lessons/{lid}/usage"
+    db_session.query(AiUsageLog).filter(AiUsageLog.endpoint == "avatar-live").delete()
+    db_session.commit()
+
+    assert client.post(url, json={"prompt_tokens": 700, "completion_tokens": 300}, headers=auth_headers(student)).status_code == 204
+    # Пустой отчёт и чужой пользователь ничего не пишут.
+    assert client.post(url, json={"prompt_tokens": 0, "completion_tokens": 0}, headers=auth_headers(student)).status_code == 204
+    assert client.post(url, json={"prompt_tokens": 1, "completion_tokens": 1}, headers=auth_headers(outsider)).status_code in (403, 404)
+    assert client.post(url, json={"prompt_tokens": -5, "completion_tokens": 1}, headers=auth_headers(student)).status_code == 422
+    assert client.post(url, json={"prompt_tokens": 10**9, "completion_tokens": 0}, headers=auth_headers(student)).status_code == 422
+
+    rows = db_session.query(AiUsageLog).filter(AiUsageLog.endpoint == "avatar-live").all()
+    assert [(r.total_tokens, r.user_id) for r in rows] == [(1000, student.id)]
+
+    admin = make_user(db_session, role="admin")
+    data = client.get("/api/admin/ai-usage/dashboard", headers=auth_headers(admin)).json()
+    groups = {g["group"]: g for g in data["by_group"]}
+    assert groups["avatar"]["total_tokens"] >= 1000
+    assert groups["avatar"]["label"] == "Аватар и слайды"
